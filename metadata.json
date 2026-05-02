@@ -1,0 +1,9 @@
+{
+  "name": "Timstracker",
+  "description": "",
+  "requestFramePermissions": [
+    "geolocation",
+    "screen-wake-lock"
+  ],
+  "majorCapabilities": []
+}
