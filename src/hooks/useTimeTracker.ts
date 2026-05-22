@@ -1,14 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { Session, AutoRecord, ManualRecord, LoopConfig, FavoriteLocation, GlobalAutomations } from '../types';
+import { Session, AutoRecord, ManualRecord, LoopConfig, FavoriteLocation, GlobalAutomations, AutomationStep, AutomationWorkflow } from '../types';
 
 interface TimeTrackerState {
   sessions: Session[];
   activeSessionId: string | null;
   favorites: FavoriteLocation[];
   automations: GlobalAutomations;
+  workflows: AutomationWorkflow[];
+  activeWorkflowId: string | null;
   
-  addSession: (name?: string) => void;
+  addSession: (name?: string) => string; // returns generated session id now so we can spawn and retrieve cleanly
   removeSession: (id: string) => void;
   updateSessionName: (id: string, name: string) => void;
   startRecording: (id: string, time: number) => void;
@@ -22,10 +24,19 @@ interface TimeTrackerState {
   removeLastAutoRecord: (id: string) => void;
   removeLastManualRecord: (id: string) => void;
   updateLoopConfig: (id: string, config: Partial<LoopConfig>) => void;
+  addRoutePoint: (id: string, point: { lat: number; lng: number; timestamp: number }) => void;
   
   addFavorite: (name: string, lat: number, lng: number) => void;
   removeFavorite: (id: string) => void;
   updateAutomations: (config: Partial<GlobalAutomations>) => void;
+
+  addWorkflow: (workflow: Omit<AutomationWorkflow, 'id' | 'createdAt' | 'isActive' | 'currentStepIndex'>) => void;
+  updateWorkflow: (id: string, workflow: Partial<AutomationWorkflow>) => void;
+  removeWorkflow: (id: string) => void;
+  startWorkflow: (id: string, spawnedSessionId: string) => void;
+  stopWorkflow: (id: string) => void;
+  advanceWorkflowStep: (id: string) => void;
+  updateWorkflowStepLaps: (id: string, stepId: string, completedLaps: number) => void;
 }
 
 export const useTimeTracker = create<TimeTrackerState>()(
@@ -34,18 +45,24 @@ export const useTimeTracker = create<TimeTrackerState>()(
       sessions: [{ id: '1', name: 'Session 1', autoRecords: [], manualRecords: [] }],
       activeSessionId: null,
       favorites: [],
-      automations: { tunnelTrackingEnabled: false, emailAlertsEnabled: false },
+      automations: { tunnelTrackingEnabled: false, emailAlertsEnabled: false, alertEmail: 'superlexus@icloud.com' },
+      workflows: [],
+      activeWorkflowId: null,
       
-      addSession: (name) => set((state) => {
-        const newSession: Session = {
-          id: Date.now().toString(),
-          name: name || `Session ${state.sessions.length + 1}`,
-          autoRecords: [],
-          manualRecords: [],
-          loopConfig: { enabled: false }
-        };
-        return { sessions: [newSession, ...state.sessions] };
-      }),
+      addSession: (name) => {
+        const id = Date.now().toString();
+        set((state) => {
+          const newSession: Session = {
+            id,
+            name: name || `Session ${state.sessions.length + 1}`,
+            autoRecords: [],
+            manualRecords: [],
+            loopConfig: { enabled: false }
+          };
+          return { sessions: [newSession, ...state.sessions] };
+        });
+        return id;
+      },
       removeSession: (id) => set((state) => ({
         sessions: state.sessions.filter(s => s.id !== id),
         activeSessionId: state.activeSessionId === id ? null : state.activeSessionId
@@ -135,6 +152,19 @@ export const useTimeTracker = create<TimeTrackerState>()(
           loopConfig: { ...(s.loopConfig || { enabled: false }), ...config }
         } : s)
       })),
+      addRoutePoint: (id, point) => set((state) => ({
+        sessions: state.sessions.map(s => {
+          if (s.id === id) {
+            const currentPath = s.routePath || [];
+            // Optional: only save if distance > 5m or timestamp difference > something to avoid huge arrays
+            return {
+              ...s,
+              routePath: [...currentPath, point]
+            };
+          }
+          return s;
+        })
+      })),
       addFavorite: (name, lat, lng) => set((state) => ({
         favorites: [{ id: Date.now().toString(), name, point: { lat, lng } }, ...(state.favorites || [])]
       })),
@@ -143,6 +173,93 @@ export const useTimeTracker = create<TimeTrackerState>()(
       })),
       updateAutomations: (config) => set((state) => ({
         automations: { ...(state.automations || { tunnelTrackingEnabled: false, emailAlertsEnabled: false }), ...config }
+      })),
+
+      addWorkflow: (wf) => set((state) => {
+        const newWorkflow: AutomationWorkflow = {
+          ...wf,
+          id: Date.now().toString(),
+          createdAt: Date.now(),
+          isActive: false,
+          currentStepIndex: 0,
+          steps: wf.steps.map(s => ({ ...s, status: 'pending', completedLaps: 0 }))
+        };
+        return { workflows: [newWorkflow, ...(state.workflows || [])] };
+      }),
+      updateWorkflow: (id, config) => set((state) => ({
+        workflows: (state.workflows || []).map(w => w.id === id ? { ...w, ...config } : w)
+      })),
+      removeWorkflow: (id) => set((state) => ({
+        workflows: (state.workflows || []).filter(w => w.id !== id),
+        activeWorkflowId: state.activeWorkflowId === id ? null : state.activeWorkflowId
+      })),
+      startWorkflow: (id, spawnedSessionId) => set((state) => ({
+        activeWorkflowId: id,
+        workflows: (state.workflows || []).map(w => {
+          if (w.id === id) {
+            return {
+              ...w,
+              isActive: true,
+              spawnedSessionId,
+              currentStepIndex: 0,
+              steps: w.steps.map((s, idx) => ({
+                ...s,
+                status: idx === 0 ? 'active' : 'pending',
+                completedLaps: 0
+              }))
+            };
+          }
+          return { ...w, isActive: false }; // deactivate others
+        })
+      })),
+      stopWorkflow: (id) => set((state) => ({
+        activeWorkflowId: state.activeWorkflowId === id ? null : state.activeWorkflowId,
+        workflows: (state.workflows || []).map(w => w.id === id ? { ...w, isActive: false } : w)
+      })),
+      advanceWorkflowStep: (id) => set((state) => {
+        const workflows = (state.workflows || []).map(w => {
+          if (w.id === id) {
+            const nextIndex = w.currentStepIndex + 1;
+            const isCompleted = nextIndex >= w.steps.length;
+            
+            const steps = w.steps.map((s, idx) => {
+              if (idx === w.currentStepIndex) {
+                return { ...s, status: 'completed' as const };
+              }
+              if (idx === nextIndex) {
+                return { ...s, status: 'active' as const };
+              }
+              return s;
+            });
+
+            return {
+              ...w,
+              currentStepIndex: isCompleted ? w.currentStepIndex : nextIndex,
+              isActive: !isCompleted,
+              steps
+            };
+          }
+          return w;
+        });
+
+        const updatedWf = workflows.find(w => w.id === id);
+        const isActiveNow = updatedWf ? updatedWf.isActive : false;
+
+        return {
+          workflows,
+          activeWorkflowId: isActiveNow ? id : null
+        };
+      }),
+      updateWorkflowStepLaps: (id, stepId, completedLaps) => set((state) => ({
+        workflows: (state.workflows || []).map(w => {
+          if (w.id === id) {
+            return {
+              ...w,
+              steps: w.steps.map(s => s.id === stepId ? { ...s, completedLaps } : s)
+            };
+          }
+          return w;
+        })
       }))
     }),
     {

@@ -6,7 +6,6 @@ import { formatTimestampParts, formatDuration, parseInputTimeInTz } from '../lib
 import { cn } from '../lib/utils';
 import { useCurrentTime } from '../hooks/useCurrentTime';
 import { motion, AnimatePresence } from 'motion/react';
-import LocationTracker from './LocationTracker';
 
 interface SessionCardProps {
   session: Session;
@@ -318,7 +317,9 @@ export default function SessionCard({ session, activeSessionId, currentTzObj, sh
                   <div className="flex overflow-x-auto snap-x snap-mandatory [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] w-full items-stretch relative z-10">
                     {/* Main Content (Horizontal Scroll Start) */}
                     <div className="w-full shrink-0 snap-center flex items-center px-3 sm:px-4 py-2.5 sm:py-3 transition-colors duration-300">
-                      <span className="text-zinc-500 dark:text-zinc-400 shrink-0 font-medium mr-2 sm:mr-4 text-xs tracking-wider">L{idx + 1}</span>
+                      <span className="text-zinc-500 dark:text-zinc-400 shrink-0 font-medium mr-2 sm:mr-4 text-xs tracking-wider">
+                        {session.loopConfig?.mode === 'tunnel' ? 'Tunnel' : `L${idx + 1}`}
+                      </span>
                       <span className="flex-1 text-zinc-700 dark:text-zinc-300 font-mono text-[13px] sm:text-[15px] tracking-tight sm:tracking-wide whitespace-nowrap overflow-hidden text-ellipsis transition-colors duration-300">
                         {startParts.flat} {endParts ? <span className="text-zinc-400 dark:text-zinc-500 font-normal">- {endParts.flat}</span> : <span className="text-red-500 animate-pulse ml-1 sm:ml-2">...</span>}
                       </span>
@@ -434,12 +435,6 @@ export default function SessionCard({ session, activeSessionId, currentTzObj, sh
           </div>
         )}
       </div>
-
-      <LocationTracker 
-        session={session} 
-        showToast={showToast} 
-        activeSessionId={activeSessionId} 
-      />
     </div>
   );
 }

@@ -1,9 +1,11 @@
 {
-  "name": "Timstracker",
-  "description": "",
+  "name": "Timestamp Tracker Version 2",
+  "description": "Advanced GPS trajectory & custom transit segment times offline log engine.",
   "requestFramePermissions": [
     "geolocation",
     "screen-wake-lock"
   ],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

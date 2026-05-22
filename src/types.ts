@@ -25,6 +25,8 @@ export interface LoopConfig {
   mode?: 'loop' | 'a-to-b' | 'tunnel';
   startPoint?: LocationPoint;
   endPoint?: LocationPoint;
+  startAddress?: string;
+  endAddress?: string;
   tunnelId?: string;
   tunnelPoints?: { pointA: LocationPoint, pointB: LocationPoint };
   showMap?: boolean;
@@ -38,9 +40,40 @@ export interface Session {
   autoRecords: AutoRecord[];
   manualRecords: ManualRecord[];
   loopConfig?: LoopConfig;
+  routePath?: { lat: number; lng: number; timestamp: number }[];
 }
 
 export interface GlobalAutomations {
   tunnelTrackingEnabled: boolean;
   emailAlertsEnabled: boolean;
+  alertEmail?: string;
 }
+
+export interface AutomationStep {
+  id: string;
+  type: 'tunnel' | 'loop' | 'a-to-b';
+  name: string;
+  tunnelId?: string; // If type === 'tunnel'
+  startPoint?: LocationPoint;
+  endPoint?: LocationPoint;
+  startAddress?: string;
+  endAddress?: string;
+  targetLoops?: number; // If type === 'loop'
+  
+  // Running state
+  status: 'pending' | 'active' | 'completed';
+  completedLaps: number;
+}
+
+export interface AutomationWorkflow {
+  id: string;
+  name: string;
+  steps: AutomationStep[];
+  emailAlertEnabled: boolean;
+  emailAddress?: string;
+  isActive: boolean;
+  currentStepIndex: number;
+  spawnedSessionId?: string; // The session recording the stamps for this run
+  createdAt: number;
+}
+

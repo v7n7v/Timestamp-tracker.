@@ -1,2 +1,4 @@
 @import url('https://fonts.cdnfonts.com/css/digital-7-mono');
 @import "tailwindcss";
+
+@variant dark (&:where(.dark, .dark *));
